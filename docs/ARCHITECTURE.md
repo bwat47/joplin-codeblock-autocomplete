@@ -38,6 +38,7 @@ Paths below are relative to `src/contentScripts/codemirror/`.
 | `insertCodeBlock.ts`              | Editing commands that wrap or unwrap fenced code blocks.                                                     |
 | `copyWidget.ts`, `lineNumbers.ts` | Optional editor decorations: the code block header (copy button and title), and line numbers and highlights. |
 | `fencedCodeBlock.ts`              | Shared syntax-tree discovery and block geometry used by editing and decoration features.                     |
+| `mouseSelectionGesture.ts`        | Holds back reveal-on-cursor decorations until a mouse gesture ends, matching Joplin's live preview.          |
 
 Keep document changes in editing commands and presentation in decoration modules. Reuse the shared block helpers for features that need fenced-code boundaries.
 

@@ -50,6 +50,35 @@ function dispatchPointerUp(button: HTMLButtonElement, pointerType: string): void
     button.dispatchEvent(event);
 }
 
+const gestureTestSettings = {
+    enableLanguageAutocomplete: true,
+    enableCopyWidget: true,
+    enableLineNumbers: false,
+    languages: [],
+};
+
+function nextFrame(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function createTitledBlockHarness(): ReturnType<typeof createEditorHarness> {
+    const harness = createEditorHarness('```py title=math.py\nx = 1\n```\n|', {
+        extensions: [
+            markdown(),
+            createSettingsExtension(),
+            copyWidgetTheme,
+            createCopyWidgetPlugin(createPostMessageContext()),
+        ],
+    });
+    applyPluginSettings(harness.view, gestureTestSettings);
+    return harness;
+}
+
+function pressOnOpeningLine(harness: ReturnType<typeof createEditorHarness>): void {
+    harness.view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    harness.view.dispatch({ selection: { anchor: 0 }, userEvent: 'select.pointer' });
+}
+
 describe('createCopyWidgetPlugin', () => {
     it('copies quoted fenced code without block quote markers', () => {
         const context = createPostMessageContext();
@@ -332,5 +361,52 @@ describe('createCopyWidgetPlugin', () => {
         } finally {
             harness.destroy();
         }
+    });
+
+    describe('during a mouse gesture', () => {
+        it('keeps the header until the mouse is released', async () => {
+            const harness = createTitledBlockHarness();
+
+            try {
+                pressOnOpeningLine(harness);
+                expect(document.querySelector('.cm-codeblock-title')).not.toBeNull();
+                expect(document.querySelector('.cm-codeblock-copy-widget')).not.toBeNull();
+
+                document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+                await nextFrame();
+
+                expect(document.querySelector('.cm-codeblock-title')).toBeNull();
+                expect(document.querySelector('.cm-codeblock-copy-widget')).toBeNull();
+                expect(harness.view.contentDOM.querySelector('.cm-line')?.textContent).toBe('```py title=math.py');
+            } finally {
+                harness.destroy();
+            }
+        });
+
+        it('reveals the header immediately when the selection changes by other means', () => {
+            const harness = createTitledBlockHarness();
+
+            try {
+                pressOnOpeningLine(harness);
+                harness.view.dispatch({ selection: { anchor: 1 }, userEvent: 'select' });
+
+                expect(document.querySelector('.cm-codeblock-title')).toBeNull();
+            } finally {
+                harness.destroy();
+            }
+        });
+
+        it('reveals the header immediately when the document changes', () => {
+            const harness = createTitledBlockHarness();
+
+            try {
+                pressOnOpeningLine(harness);
+                harness.view.dispatch({ changes: { from: harness.view.state.doc.length, insert: 'a' } });
+
+                expect(document.querySelector('.cm-codeblock-title')).toBeNull();
+            } finally {
+                harness.destroy();
+            }
+        });
     });
 });

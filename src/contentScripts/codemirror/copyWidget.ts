@@ -1,10 +1,11 @@
-import type { Extension, Range } from '@codemirror/state';
+import type { EditorSelection, Extension, Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
 
 import { logger } from '../../logger';
 import { parseFenceInfo } from '../fenceInfo';
 import { getFencedCodeBlockGeometry, getFencedCodeSyntaxTree } from './fencedCodeBlock';
+import { mouseSelectionGesture, mouseSelectionGestureEndEffect } from './mouseSelectionGesture';
 import { areSettingsEqual, getPluginSettings } from './pluginSettings';
 import type { PostMessageContext } from './types';
 
@@ -156,19 +157,28 @@ function getVisibleFencedCodeBlocks(view: EditorView): FencedCodeBlockInfo[] {
 }
 
 /**
- * Returns the set of block opening-line offsets that currently have a cursor on them.
+ * The selection that decides which headers are revealed. During a mouse gesture this is the
+ * selection from before it, so headers only reveal their Markdown once the mouse is released.
+ */
+function getRevealSelection(view: EditorView): EditorSelection {
+    return view.plugin(mouseSelectionGesture)?.initialSelection ?? view.state.selection;
+}
+
+/**
+ * Returns the set of block opening-line offsets that have a cursor on them.
  * Every cursor in a multi-cursor selection is considered, so a block's widget is
  * suppressed whenever any cursor sits on its opening fence line.
  */
-function getActiveOpeningLineFroms(state: EditorView['state'], blocks: readonly FencedCodeBlockInfo[]): Set<number> {
+function getActiveOpeningLineFroms(view: EditorView, blocks: readonly FencedCodeBlockInfo[]): Set<number> {
     const activeOpeningLineFroms = new Set<number>();
     if (blocks.length === 0) {
         return activeOpeningLineFroms;
     }
 
+    const { doc } = view.state;
     const selectedLineFroms = new Set<number>();
-    for (const range of state.selection.ranges) {
-        selectedLineFroms.add(state.doc.lineAt(range.head).from);
+    for (const range of getRevealSelection(view).ranges) {
+        selectedLineFroms.add(doc.lineAt(range.head).from);
     }
 
     for (const block of blocks) {
@@ -401,7 +411,7 @@ function buildCopyWidgetDecorations(
 }
 
 export function createCopyWidgetPlugin(context: PostMessageContext): Extension {
-    return ViewPlugin.fromClass(
+    const plugin = ViewPlugin.fromClass(
         class {
             blocks: readonly FencedCodeBlockInfo[] = [];
             decorations: DecorationSet = Decoration.none;
@@ -430,8 +440,11 @@ export function createCopyWidgetPlugin(context: PostMessageContext): Extension {
                     return;
                 }
 
-                if (update.selectionSet) {
-                    const nextActiveOpeningLineFroms = getActiveOpeningLineFroms(update.state, this.blocks);
+                const gestureEnded = update.transactions.some((transaction) =>
+                    transaction.effects.some((effect) => effect.is(mouseSelectionGestureEndEffect))
+                );
+                if (update.selectionSet || gestureEnded) {
+                    const nextActiveOpeningLineFroms = getActiveOpeningLineFroms(update.view, this.blocks);
                     if (!areLineFromSetsEqual(nextActiveOpeningLineFroms, this.activeOpeningLineFroms)) {
                         this.activeOpeningLineFroms = nextActiveOpeningLineFroms;
                         this.decorations = buildCopyWidgetDecorations(
@@ -453,7 +466,7 @@ export function createCopyWidgetPlugin(context: PostMessageContext): Extension {
                 }
 
                 this.blocks = getVisibleFencedCodeBlocks(view);
-                this.activeOpeningLineFroms = getActiveOpeningLineFroms(view.state, this.blocks);
+                this.activeOpeningLineFroms = getActiveOpeningLineFroms(view, this.blocks);
                 this.decorations = buildCopyWidgetDecorations(context, this.blocks, this.activeOpeningLineFroms);
             }
         },
@@ -461,4 +474,7 @@ export function createCopyWidgetPlugin(context: PostMessageContext): Extension {
             decorations: (value) => value.decorations,
         }
     );
+
+    // The gesture plugin goes first so that it updates before the widget plugin.
+    return [mouseSelectionGesture, plugin];
 }
