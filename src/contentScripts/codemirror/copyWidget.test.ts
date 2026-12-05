@@ -179,6 +179,41 @@ describe('createCopyWidgetPlugin', () => {
         }
     });
 
+    it('reveals opening fences covered by a selection while leaving untouched blocks rendered', () => {
+        const context = createPostMessageContext();
+        const harness = createEditorHarness(
+            'before\n```py title=first.py\nx = 1\n```\nmiddle\n```js title=second.js\ny = 2\n```\n|',
+            {
+                extensions: [markdown(), createSettingsExtension(), copyWidgetTheme, createCopyWidgetPlugin(context)],
+            }
+        );
+
+        try {
+            applyPluginSettings(harness.view, gestureTestSettings);
+
+            const { doc } = harness.view.state;
+            // Select across the first block (from "before" to "middle"), not reaching the second block.
+            harness.view.dispatch({
+                selection: { anchor: doc.line(1).from, head: doc.line(5).to },
+            });
+
+            expect(document.querySelectorAll('.cm-codeblock-title')).toHaveLength(1);
+            expect(document.querySelector('.cm-codeblock-title')?.textContent).toBe('second.js');
+            expect(getCopyWidgetButtons()).toHaveLength(1);
+            expect(harness.view.contentDOM.querySelectorAll('.cm-line')[1]?.textContent).toBe('```py title=first.py');
+
+            // Selecting only inside the first block's body does not reveal its opening fence.
+            harness.view.dispatch({
+                selection: { anchor: doc.line(3).from, head: doc.line(3).to },
+            });
+
+            expect(document.querySelectorAll('.cm-codeblock-title')).toHaveLength(2);
+            expect(getCopyWidgetButtons()).toHaveLength(2);
+        } finally {
+            harness.destroy();
+        }
+    });
+
     it('copies plain fenced code content unchanged', () => {
         const context = createPostMessageContext();
         const harness = createEditorHarness('```txt\nplain text\n```\n|', {
@@ -378,6 +413,41 @@ describe('createCopyWidgetPlugin', () => {
                 expect(document.querySelector('.cm-codeblock-title')).toBeNull();
                 expect(document.querySelector('.cm-codeblock-copy-widget')).toBeNull();
                 expect(harness.view.contentDOM.querySelector('.cm-line')?.textContent).toBe('```py title=math.py');
+            } finally {
+                harness.destroy();
+            }
+        });
+
+        it('keeps the header while dragging across a code block and reveals it on mouseup', async () => {
+            const harness = createEditorHarness('before\n```py title=math.py\nx = 1\n```\nafter|', {
+                extensions: [
+                    markdown(),
+                    createSettingsExtension(),
+                    copyWidgetTheme,
+                    createCopyWidgetPlugin(createPostMessageContext()),
+                ],
+            });
+            applyPluginSettings(harness.view, gestureTestSettings);
+
+            try {
+                const { doc } = harness.view.state;
+                harness.view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+                harness.view.dispatch({
+                    selection: { anchor: doc.line(1).from, head: doc.line(5).to },
+                    userEvent: 'select.pointer',
+                });
+
+                expect(document.querySelector('.cm-codeblock-title')).not.toBeNull();
+                expect(document.querySelector('.cm-codeblock-copy-widget')).not.toBeNull();
+
+                document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+                await nextFrame();
+
+                expect(document.querySelector('.cm-codeblock-title')).toBeNull();
+                expect(document.querySelector('.cm-codeblock-copy-widget')).toBeNull();
+                expect(harness.view.contentDOM.querySelectorAll('.cm-line')[1]?.textContent).toBe(
+                    '```py title=math.py'
+                );
             } finally {
                 harness.destroy();
             }

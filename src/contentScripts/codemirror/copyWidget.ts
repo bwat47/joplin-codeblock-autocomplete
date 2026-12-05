@@ -165,9 +165,9 @@ function getRevealSelection(view: EditorView): EditorSelection {
 }
 
 /**
- * Returns the set of block opening-line offsets that have a cursor on them.
- * Every cursor in a multi-cursor selection is considered, so a block's widget is
- * suppressed whenever any cursor sits on its opening fence line.
+ * Returns the set of block opening-line offsets touched by any selection range.
+ * Every range in a multi-cursor selection is considered, so a block's header is
+ * suppressed whenever a cursor sits on or a selection covers its opening fence line.
  */
 function getActiveOpeningLineFroms(view: EditorView, blocks: readonly FencedCodeBlockInfo[]): Set<number> {
     const activeOpeningLineFroms = new Set<number>();
@@ -175,14 +175,9 @@ function getActiveOpeningLineFroms(view: EditorView, blocks: readonly FencedCode
         return activeOpeningLineFroms;
     }
 
-    const { doc } = view.state;
-    const selectedLineFroms = new Set<number>();
-    for (const range of getRevealSelection(view).ranges) {
-        selectedLineFroms.add(doc.lineAt(range.head).from);
-    }
-
+    const { ranges } = getRevealSelection(view);
     for (const block of blocks) {
-        if (selectedLineFroms.has(block.openingLineFrom)) {
+        if (ranges.some((range) => range.from <= block.openingLineTo && range.to >= block.openingLineFrom)) {
             activeOpeningLineFroms.add(block.openingLineFrom);
         }
     }
